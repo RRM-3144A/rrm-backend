@@ -1,3 +1,5 @@
+import csv
+import io
 from datetime import date, datetime, time, timedelta, timezone
 
 from fastapi import HTTPException, status
@@ -56,7 +58,7 @@ def get_team_resource_usage(
 
     query = (
         select(Reservation)
-        .options(joinedload(Reservation.team))
+        .options(joinedload(Reservation.team), joinedload(Reservation.resource))
         .where(
             Reservation.resource_id.in_(target_resource_ids),
             Reservation.status.in_(COUNTED_USAGE_STATUSES),
@@ -85,6 +87,8 @@ def get_team_resource_usage(
     reservations = list(db.scalars(query).unique())
 
     aggregated: dict[tuple[int | None, str], dict[str, float | int]] = {}
+    # Seconds per (team, resource name), to find each team's most used resource.
+    per_resource: dict[tuple[int | None, str], dict[str, float]] = {}
     for res in reservations:
         eff_start = _as_utc(res.start_at)
         eff_end = _as_utc(res.end_at)
@@ -104,6 +108,8 @@ def get_team_resource_usage(
             aggregated[key] = {"count": 0, "seconds": 0.0}
         aggregated[key]["count"] += 1
         aggregated[key]["seconds"] += duration_seconds
+        by_resource = per_resource.setdefault(key, {})
+        by_resource[res.resource.name] = by_resource.get(res.resource.name, 0.0) + duration_seconds
 
     usage = [
         TeamUsageOut(
@@ -111,8 +117,55 @@ def get_team_resource_usage(
             team_name=team_name,
             reservations_count=int(stats["count"]),
             reserved_hours=round(float(stats["seconds"]) / 3600.0, 2),
+            top_resource_name=_top_resource(per_resource.get((team_id, team_name), {})),
         )
         for (team_id, team_name), stats in aggregated.items()
     ]
     usage.sort(key=lambda item: (-item.reserved_hours, -item.reservations_count, item.team_name))
     return usage
+
+
+def _top_resource(seconds_by_resource: dict[str, float]) -> str | None:
+    """The resource with the most hours; ties go to the alphabetically first name."""
+    if not seconds_by_resource:
+        return None
+    return min(seconds_by_resource.items(), key=lambda item: (-item[1], item[0]))[0]
+
+
+CSV_HEADER = ["Echipă", "Rezervări", "Ore rezervate", "Procent din total (%)", "Cea mai folosită resursă"]
+
+
+def _format_number(value: float) -> str:
+    """Romanian Excel reads a comma as the decimal separator."""
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    return text.replace(".", ",")
+
+
+def usage_to_csv(usage: list[TeamUsageOut]) -> str:
+    """CSV for Excel: UTF-8 with BOM (diacritics), `;` separator, one row per team plus a total."""
+    total_hours = sum(item.reserved_hours for item in usage)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=";", lineterminator="\r\n")
+    writer.writerow(CSV_HEADER)
+    for item in usage:
+        share = item.reserved_hours / total_hours * 100 if total_hours else 0.0
+        writer.writerow(
+            [
+                item.team_name,
+                item.reservations_count,
+                _format_number(item.reserved_hours),
+                _format_number(share),
+                item.top_resource_name or "",
+            ]
+        )
+    writer.writerow(
+        [
+            "Total",
+            sum(item.reservations_count for item in usage),
+            _format_number(total_hours),
+            "100" if usage else "0",
+            "",
+        ]
+    )
+    return "\ufeff" + buffer.getvalue()
+

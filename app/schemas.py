@@ -252,6 +252,9 @@ class TeamUsageOut(BaseModel):
     team_name: str
     reservations_count: int
     reserved_hours: float
+    top_resource_name: str | None = None
+
+
 class WaitlistCreate(BaseModel):
     resource_id: int
     start_at: datetime

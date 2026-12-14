@@ -160,12 +160,14 @@ def test_approvals_usage_counts_only_approved_and_completed_for_managed_resource
             "team_name": "Echipa Robotică",
             "reservations_count": 2,
             "reserved_hours": 3.5,
+            "top_resource_name": "Prusa MK4",
         },
         {
             "team_id": team_iot.id,
             "team_name": "Echipa IoT",
             "reservations_count": 1,
             "reserved_hours": 1.0,
+            "top_resource_name": "Prusa MK4",
         },
     ]
 
@@ -210,6 +212,7 @@ def test_approvals_usage_date_filter_and_permissions(client, db, admin, student)
             "team_name": "Echipa Robotică",
             "reservations_count": 1,
             "reserved_hours": 2.0,
+            "top_resource_name": "Prusa MK4",
         }
     ]
 
