@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     demo_login: bool = False
     timezone: str = "Europe/Bucharest"
     frontend_url: str = "http://localhost:3000"
+    # Rate limiting (in-memory sliding window per client IP).
+    rate_limit_enabled: bool = True
+    rate_limit_requests: int = 30
+    rate_limit_window_seconds: int = 10
     # E-mail: with no SMTP host the messages are only written to the log (development).
     smtp_host: str = ""
     smtp_port: int = 587
