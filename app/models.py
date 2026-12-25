@@ -16,6 +16,7 @@ from sqlalchemy import (
     Time,
     UniqueConstraint,
     func,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -83,6 +84,11 @@ class User(Base):
     role: Mapped[Role] = mapped_column(_enum(Role, "user_role"), default=Role.STUDENT)
     team_id: Mapped[int | None] = mapped_column(ForeignKey("teams.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    notify_decision: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    notify_training: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    notify_waitlist: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    notify_reminder: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    notify_maintenance: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
     team: Mapped[Team | None] = relationship(back_populates="members")
     administered_resources: Mapped[list["Resource"]] = relationship(
