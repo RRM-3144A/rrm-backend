@@ -181,6 +181,25 @@ def notify_waitlist_slot_available(db: Session, entry: WaitlistEntry) -> Notific
     return notification
 
 
+def _is_enabled_for_user(user: User, notification: Notification) -> bool:
+    """Checks whether the recipient opted in to this notification category."""
+    if notification.type in (NotificationType.APPROVED, NotificationType.REJECTED):
+        return user.notify_decision
+    if notification.type == NotificationType.TRAINING_REQUIRED:
+        return user.notify_training
+    if notification.type == NotificationType.NEEDS_REVIEW:
+        return user.notify_maintenance
+    if notification.type == NotificationType.SLOT_FREED:
+        return user.notify_waitlist
+    if notification.type == NotificationType.NEW_REQUEST:
+        # notify_waitlist_slot_available and notify_training_completed reuse NEW_REQUEST.
+        if notification.subject.startswith("Slot disponibil:"):
+            return user.notify_waitlist
+        if notification.subject.startswith("Instruire finalizată:"):
+            return user.notify_training
+    return True
+
+
 def deliver_with(db: Session, notification_ids: list[int], sender: EmailSender) -> None:
     """Sends the unsent notifications; a failed e-mail is logged and stays unsent."""
     notifications = db.scalars(
@@ -190,6 +209,8 @@ def deliver_with(db: Session, notification_ids: list[int], sender: EmailSender) 
     )
     for notification in list(notifications):
         user = db.get(User, notification.user_id)
+        if user is None or not _is_enabled_for_user(user, notification):
+            continue
         try:
             sender.send(user.email, notification.subject, notification.body)
         except Exception:

@@ -31,6 +31,11 @@ class UserOut(BaseModel):
     role: Role
     team: TeamOut | None = None
     created_at: datetime | None = None
+    notify_decision: bool = True
+    notify_training: bool = True
+    notify_waitlist: bool = True
+    notify_reminder: bool = True
+    notify_maintenance: bool = True
 
 
 class TokenResponse(BaseModel):
@@ -46,6 +51,14 @@ class TeamCreate(BaseModel):
 class UserUpdate(BaseModel):
     role: Role | None = None
     team_id: int | None = None
+
+
+class UserPreferencesUpdate(BaseModel):
+    notify_decision: bool | None = None
+    notify_training: bool | None = None
+    notify_waitlist: bool | None = None
+    notify_reminder: bool | None = None
+    notify_maintenance: bool | None = None
 
 
 class CategoryBase(BaseModel):
@@ -243,9 +256,11 @@ class PendingReservationOut(BaseModel):
     is_first_reservation: bool
     has_completed_training: bool = False
 
+
 class ReservationRescheduleRequest(BaseModel):
     start_at: datetime
     end_at: datetime
+
 
 class TeamUsageOut(BaseModel):
     team_id: int | None = None

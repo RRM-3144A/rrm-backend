@@ -4,9 +4,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.dependencies import require_admin
+from app.dependencies import get_current_user, require_admin
 from app.models import Role, Team, User
-from app.schemas import TeamCreate, TeamOut, UserOut, UserUpdate
+from app.schemas import TeamCreate, TeamOut, UserOut, UserPreferencesUpdate, UserUpdate
 
 router = APIRouter(tags=["Users"])
 
@@ -14,6 +14,26 @@ router = APIRouter(tags=["Users"])
 @router.get("/users", response_model=list[UserOut])
 def list_users(db: Session = Depends(get_db), _: User = Depends(require_admin)) -> list[User]:
     return list(db.scalars(select(User).order_by(User.last_name, User.first_name)))
+
+
+@router.patch("/users/me", response_model=UserOut)
+def update_me(
+    body: UserPreferencesUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> User:
+    changes = body.model_dump(exclude_unset=True)
+    for field, value in changes.items():
+        if value is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"{field} must be a boolean",
+            )
+        setattr(user, field, value)
+
+    db.commit()
+    db.refresh(user)
+    return user
 
 
 @router.patch("/users/{user_id}", response_model=UserOut)
