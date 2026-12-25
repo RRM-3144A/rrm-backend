@@ -125,7 +125,7 @@ def ensure_capacity_available(
     )
     if peak >= limit:
         raise CapacityConflictError(
-            f"Resource '{resource.name}' allows at most {limit} concurrent team(s) on this interval"
+            f"Slot is already full (maximum {limit} concurrent team(s))"
         )
 
 
