@@ -1,13 +1,29 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import get_current_user, require_admin
-from app.models import Resource, ResourceCategory, ResourceStatus, Role, User
-from app.schemas import ResourceCreate, ResourceOut, ResourceUpdate
+from app.models import (
+    Reservation,
+    ReservationStatus,
+    Resource,
+    ResourceCategory,
+    ResourceStatus,
+    Role,
+    User,
+)
+from app.schemas import ReservationOut, ResourceCreate, ResourceOut, ResourceUpdate
 
 router = APIRouter(prefix="/resources", tags=["Resources"])
+
+_ACTIVE_RESERVATION_STATUSES = (
+    ReservationStatus.PENDING,
+    ReservationStatus.AWAITING_TRAINING,
+    ReservationStatus.APPROVED,
+)
 
 
 def get_resource_or_404(db: Session, resource_id: int) -> Resource:
@@ -56,6 +72,29 @@ def read_resource(
     resource_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)
 ) -> Resource:
     return get_resource_or_404(db, resource_id)
+
+
+@router.get("/{resource_id}/reservations", response_model=list[ReservationOut])
+def list_resource_reservations(
+    resource_id: int,
+    upcoming: bool = False,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> list[Reservation]:
+    """Lists a resource's reservations for admins; upcoming=true keeps active future/ongoing ones."""
+    get_resource_or_404(db, resource_id)
+    query = (
+        select(Reservation)
+        .where(Reservation.resource_id == resource_id)
+        .order_by(Reservation.start_at.asc(), Reservation.id.asc())
+    )
+    if upcoming:
+        now = datetime.now(timezone.utc)
+        query = query.where(
+            Reservation.end_at > now,
+            Reservation.status.in_(_ACTIVE_RESERVATION_STATUSES),
+        )
+    return list(db.scalars(query))
 
 
 @router.post("", response_model=ResourceOut, status_code=status.HTTP_201_CREATED)
