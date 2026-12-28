@@ -19,6 +19,7 @@ from app.models import (
 )
 from app.schemas import ReservationCreate, ReservationRescheduleRequest
 from app.services.availability import APPROVED_STATUSES, PENDING_STATUSES, _as_utc, _overlaps
+from app.services.notifications import notify_rescheduled
 from app.services.schedule import SLOT_MINUTES, local_timezone
 from app.services.sharing import (
     BLOCKING_STATUSES,
@@ -361,6 +362,7 @@ def transition_reservation(
     )
     return reservation
 
+
 def list_reservations_needing_review(
     db: Session, admin: User, resource_id: int | None = None
 ) -> list[Reservation]:
@@ -395,12 +397,12 @@ def list_reservations_needing_review(
     )
 
 
-def reschedule_reservation(
+def reschedule_reservation_with_notifications(
     db: Session,
     reservation_id: int,
     admin: User,
     body: ReservationRescheduleRequest,
-) -> Reservation:
+) -> tuple[Reservation, list[Notification]]:
     reservation = get_reservation_or_404(db, reservation_id)
     resource = lock_resource_for_booking(db, reservation.resource_id)
     ensure_resource_admin(resource, admin)
@@ -451,11 +453,24 @@ def reschedule_reservation(
     except CapacityConflictError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
+    previous_start = reservation.start_at
+    previous_end = reservation.end_at
     reservation.start_at = start_utc
     reservation.end_at = end_utc
     reservation.needs_review = False
     reservation.decided_by = admin.id
     reservation.decided_at = datetime.now(timezone.utc)
+    notification = notify_rescheduled(db, reservation, previous_start, previous_end)
     db.commit()
     db.refresh(reservation)
+    return reservation, [notification]
+
+
+def reschedule_reservation(
+    db: Session,
+    reservation_id: int,
+    admin: User,
+    body: ReservationRescheduleRequest,
+) -> Reservation:
+    reservation, _ = reschedule_reservation_with_notifications(db, reservation_id, admin, body)
     return reservation
