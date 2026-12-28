@@ -162,6 +162,30 @@ def notify_training_completed(db: Session, reservation: Reservation) -> Notifica
     return notification
 
 
+def notify_rescheduled(
+    db: Session,
+    reservation: Reservation,
+    previous_start: datetime,
+    previous_end: datetime,
+) -> Notification:
+    """Notification for the requester when an administrator reschedules a reservation."""
+    resource = reservation.resource.name
+    old_interval = format_interval(previous_start, previous_end)
+    new_interval = format_interval(reservation.start_at, reservation.end_at)
+    content = EmailContent(
+        subject=f"Rezervare reprogramată: {resource}",
+        body=(
+            f"Bună, {reservation.user.first_name},\n\n"
+            f"Rezervarea ta pentru {resource} a fost reprogramată de administrator.\n"
+            f"Interval anterior: {old_interval}\n"
+            f"Interval nou: {new_interval}" + _footer()
+        ),
+    )
+    notification = _create(db, reservation.user, reservation, NotificationType.NEW_REQUEST, content)
+    db.flush()
+    return notification
+
+
 def notify_waitlist_slot_available(db: Session, entry: WaitlistEntry) -> Notification:
     """Notification for a waitlisted user when an overlapping reservation is cancelled."""
     user = db.get(User, entry.user_id)
@@ -192,11 +216,14 @@ def _is_enabled_for_user(user: User, notification: Notification) -> bool:
     if notification.type == NotificationType.SLOT_FREED:
         return user.notify_waitlist
     if notification.type == NotificationType.NEW_REQUEST:
-        # notify_waitlist_slot_available and notify_training_completed reuse NEW_REQUEST.
+        # notify_waitlist_slot_available, notify_training_completed and notify_rescheduled
+        # reuse NEW_REQUEST.
         if notification.subject.startswith("Slot disponibil:"):
             return user.notify_waitlist
         if notification.subject.startswith("Instruire finalizată:"):
             return user.notify_training
+        if notification.subject.startswith("Rezervare reprogramată:"):
+            return user.notify_decision
     return True
 
 

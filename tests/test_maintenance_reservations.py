@@ -1,12 +1,14 @@
 from datetime import datetime, time, timezone
 
 from app.models import (
+    Notification,
     OperatingSchedule,
     Reservation,
     ReservationStatus,
     Resource,
     ResourceCategory,
 )
+from app.routers import reservations as reservations_router
 from app.services.schedule import local_timezone
 from tests.conftest import auth_headers
 
@@ -173,7 +175,16 @@ def test_admin_can_cancel_flagged_reservation(client, db, student, admin):
     assert body["needs_review"] is False
 
 
-def test_admin_can_reschedule_flagged_reservation_to_valid_slot(client, db, student, admin):
+def test_admin_can_reschedule_flagged_reservation_to_valid_slot(
+    client, db, student, admin, monkeypatch
+):
+    scheduled = []
+    monkeypatch.setattr(
+        reservations_router,
+        "send_in_background",
+        lambda _bg, items: scheduled.extend(items),
+    )
+
     resource = _setup_resource(db, admin)
     reservation = Reservation(
         user_id=student.id,
@@ -228,3 +239,20 @@ def test_admin_can_reschedule_flagged_reservation_to_valid_slot(client, db, stud
     assert data["needs_review"] is False
     assert datetime.fromisoformat(data["start_at"]).replace(tzinfo=timezone.utc) == new_start
     assert datetime.fromisoformat(data["end_at"]).replace(tzinfo=timezone.utc) == new_end
+
+    notif = (
+        db.query(Notification)
+        .filter(
+            Notification.reservation_id == reservation.id,
+            Notification.user_id == student.id,
+        )
+        .first()
+    )
+    assert notif is not None
+    assert notif.subject == f"Rezervare reprogramată: {resource.name}"
+    assert "Interval anterior:" in notif.body
+    assert "10:00–11:00" in notif.body
+    assert "Interval nou:" in notif.body
+    assert "15:00–16:00" in notif.body
+    assert len(scheduled) == 1
+    assert scheduled[0].id == notif.id

@@ -23,6 +23,7 @@ from app.services.notifications import (
     format_interval,
     notify_decision,
     notify_new_request,
+    notify_rescheduled,
     send_in_background,
 )
 
@@ -112,6 +113,41 @@ def test_training_required_notification(db, reservation):
     reservation.status = ReservationStatus.AWAITING_TRAINING
 
     assert notify_decision(db, reservation).type == NotificationType.TRAINING_REQUIRED
+
+
+def test_rescheduled_reservation_notifies_the_requester(db, reservation):
+    previous_start = reservation.start_at
+    previous_end = reservation.end_at
+    # 12:00–13:30 in Bucharest (UTC+2 in November).
+    reservation.start_at = datetime(2026, 11, 23, 10, 0, tzinfo=timezone.utc)
+    reservation.end_at = datetime(2026, 11, 23, 11, 30, tzinfo=timezone.utc)
+
+    notification = notify_rescheduled(db, reservation, previous_start, previous_end)
+
+    assert notification.user_id == reservation.user_id
+    assert notification.reservation_id == reservation.id
+    assert notification.type == NotificationType.NEW_REQUEST
+    assert notification.subject == "Rezervare reprogramată: Imprimantă 3D Prusa"
+    assert "Interval anterior: luni, 23.11.2026, 09:00–10:30" in notification.body
+    assert "Interval nou: luni, 23.11.2026, 12:00–13:30" in notification.body
+    assert notification.sent_at is None
+
+
+def test_rescheduled_notification_respects_notify_decision_preference(db, reservation):
+    previous_start = reservation.start_at
+    previous_end = reservation.end_at
+    reservation.start_at = datetime(2026, 11, 23, 10, 0, tzinfo=timezone.utc)
+    reservation.end_at = datetime(2026, 11, 23, 11, 30, tzinfo=timezone.utc)
+    reservation.user.notify_decision = False
+
+    notification = notify_rescheduled(db, reservation, previous_start, previous_end)
+    db.commit()
+    sender = FakeSender()
+
+    deliver_with(db, [notification.id], sender)
+
+    assert sender.sent == []
+    assert db.get(Notification, notification.id).sent_at is None
 
 
 @pytest.mark.parametrize("status", [ReservationStatus.PENDING, ReservationStatus.CANCELLED])

@@ -27,7 +27,7 @@ from app.services.reservations import (
     create_reservation_request,
     get_reservation_or_404,
     list_reservations_needing_review,
-    reschedule_reservation,
+    reschedule_reservation_with_notifications,
     transition_reservation_with_notifications,
 )
 
@@ -142,10 +142,15 @@ def complete_training_endpoint(
 def reschedule_reservation_endpoint(
     reservation_id: int,
     body: ReservationRescheduleRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     admin: User = Depends(get_current_user),
 ) -> Reservation:
-    return reschedule_reservation(db, reservation_id, admin, body)
+    reservation, notifications = reschedule_reservation_with_notifications(
+        db, reservation_id, admin, body
+    )
+    send_in_background(background_tasks, notifications)
+    return reservation
 
 
 @router.post("/{reservation_id}/cancel", response_model=ReservationOut)
