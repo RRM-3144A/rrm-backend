@@ -1,6 +1,8 @@
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
-from app.models import Resource, ResourceCategory, ResourceStatus
+from app.models import Reservation, ReservationStatus, Resource, ResourceCategory, ResourceStatus
 from tests.conftest import auth_headers
 
 
@@ -101,3 +103,70 @@ def test_admin_updates_status_and_capacity(client, admin, category):
 
 def test_unknown_resource_is_404(client, student):
     assert client.get("/resources/999", headers=auth_headers(student)).status_code == 404
+
+def test_admin_lists_upcoming_resource_reservations(client, db, admin, student, category):
+    resource_id = _create(client, admin, category).json()["id"]
+    other_id = _create(client, admin, category, name="Formlabs").json()["id"]
+    now = datetime.now(timezone.utc)
+
+    def _add(res_id, start_offset, end_offset, res_status):
+        reservation = Reservation(
+            user_id=student.id,
+            resource_id=res_id,
+            start_at=now + start_offset,
+            end_at=now + end_offset,
+            status=res_status,
+        )
+        db.add(reservation)
+        db.flush()
+        return reservation
+
+    _add(resource_id, timedelta(hours=-3), timedelta(hours=-2), ReservationStatus.APPROVED)
+    ongoing = _add(
+        resource_id, timedelta(minutes=-30), timedelta(minutes=30), ReservationStatus.APPROVED
+    )
+    future_pending = _add(
+        resource_id, timedelta(hours=1), timedelta(hours=2), ReservationStatus.PENDING
+    )
+    future_training = _add(
+        resource_id, timedelta(hours=3), timedelta(hours=4), ReservationStatus.AWAITING_TRAINING
+    )
+    _add(resource_id, timedelta(hours=5), timedelta(hours=6), ReservationStatus.CANCELLED)
+    _add(resource_id, timedelta(hours=7), timedelta(hours=8), ReservationStatus.REJECTED)
+    _add(resource_id, timedelta(hours=9), timedelta(hours=10), ReservationStatus.COMPLETED)
+    _add(other_id, timedelta(hours=1), timedelta(hours=2), ReservationStatus.APPROVED)
+    db.commit()
+
+    upcoming_resp = client.get(
+        f"/resources/{resource_id}/reservations?upcoming=true", headers=auth_headers(admin)
+    )
+    assert upcoming_resp.status_code == 200
+    assert [r["id"] for r in upcoming_resp.json()] == [
+        ongoing.id,
+        future_pending.id,
+        future_training.id,
+    ]
+
+    all_resp = client.get(
+        f"/resources/{resource_id}/reservations", headers=auth_headers(admin)
+    )
+    assert all_resp.status_code == 200
+    assert len(all_resp.json()) == 7
+
+
+def test_student_cannot_list_resource_reservations(client, admin, student, category):
+    resource_id = _create(client, admin, category).json()["id"]
+
+    response = client.get(
+        f"/resources/{resource_id}/reservations?upcoming=true", headers=auth_headers(student)
+    )
+
+    assert response.status_code == 403
+
+
+def test_resource_reservations_unknown_resource_is_404(client, admin):
+    response = client.get(
+        "/resources/999/reservations?upcoming=true", headers=auth_headers(admin)
+    )
+
+    assert response.status_code == 404
